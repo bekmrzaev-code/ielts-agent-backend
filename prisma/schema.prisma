@@ -1,0 +1,738 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// AUTH & USERS
+// ============================================
+
+model User {
+  id                    String         @id @default(cuid())
+  email                 String         @unique
+  username              String         @unique
+  passwordHash          String
+  firstName             String?
+  lastName              String?
+  avatar                String?
+  isEmailVerified       Boolean        @default(false)
+  emailVerificationToken String?
+  emailVerificationExpiresAt DateTime?
+  passwordResetToken    String?
+  passwordResetExpiresAt DateTime?
+  lastLoginAt           DateTime?
+  isActive              Boolean        @default(true)
+  isSuspended           Boolean        @default(false)
+  
+  // OAuth
+  googleId              String?        @unique
+  googleEmail           String?
+  
+  // Profile relationship
+  profile               Profile?
+  
+  // Sessions
+  sessions              Session[]
+  
+  // Refresh tokens
+  refreshTokens         RefreshToken[]
+  
+  // Student data
+  studentProfile        StudentProfile?
+  
+  // Learning history
+  essaySubmissions      EssaySubmission[]
+  speakingRecordings    SpeakingRecording[]
+  learningProgress      LearningProgress[]
+  mistakeRecords        MistakeRecord[]
+  
+  // Gamification
+  userAchievements      UserAchievement[]
+  dailyStreaks          DailyStreak[]
+  xpHistory             XPHistory[]
+  
+  // Analytics
+  analyticsData         AnalyticsData?
+  
+  // Admin logs
+  adminActions          AdminAction[]
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  
+  @@index([email])
+  @@index([googleId])
+  @@index([isActive])
+}
+
+model Profile {
+  id                    String         @id @default(cuid())
+  userId                String         @unique
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  bio                   String?
+  timezone              String?        @default("UTC")
+  language              String?        @default("en")
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model Session {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  token                 String         @unique
+  expiresAt             DateTime
+  isActive              Boolean        @default(true)
+  ipAddress             String?
+  userAgent             String?
+  
+  createdAt             DateTime       @default(now())
+  lastActivityAt        DateTime       @updatedAt
+  
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+model RefreshToken {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  token                 String         @unique
+  expiresAt             DateTime
+  isRevoked             Boolean        @default(false)
+  revokedAt             DateTime?
+  
+  createdAt             DateTime       @default(now())
+  
+  @@index([userId])
+  @@index([token])
+}
+
+// ============================================
+// STUDENT PROFILE ENGINE
+// ============================================
+
+model StudentProfile {
+  id                    String         @id @default(cuid())
+  userId                String         @unique
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Current Assessment
+  currentBandListening  Float?         @default(5.0)
+  currentBandReading    Float?         @default(5.0)
+  currentBandWriting    Float?         @default(5.0)
+  currentBandSpeaking   Float?         @default(5.0)
+  currentBandOverall    Float?         @default(5.0)
+  
+  // Target
+  targetBandListening   Float?         @default(7.5)
+  targetBandReading     Float?         @default(7.5)
+  targetBandWriting     Float?         @default(7.5)
+  targetBandSpeaking    Float?         @default(7.5)
+  targetBandOverall     Float?         @default(7.5)
+  
+  // Exam Info
+  examDate              DateTime?
+  examType              String?        @default("IELTS_ACADEMIC") // IELTS_ACADEMIC, IELTS_GENERAL
+  
+  // Learning Preferences
+  learningStyle         String?        @default("visual") // visual, auditory, kinesthetic, reading-writing
+  studyFrequencyPerWeek Int?           @default(5)
+  dailyStudyMinutes     Int?           @default(60)
+  
+  // Vocabulary & Grammar Level
+  vocabularyLevel       String?        @default("intermediate") // beginner, elementary, intermediate, upper-intermediate, advanced
+  grammarLevel          String?        @default("intermediate")
+  
+  // Weak Areas (JSON array of skill names)
+  weakSkills            String[]       @default([])
+  strongSkills          String[]       @default([])
+  
+  // Activity
+  lastActivityAt        DateTime?      @updatedAt
+  joinedAt              DateTime       @default(now())
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  
+  @@index([userId])
+}
+
+// ============================================
+// WRITING ANALYSIS
+// ============================================
+
+model EssaySubmission {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  essayText             String
+  wordCount             Int
+  characterCount        Int
+  estimatedTime         Int?           // in seconds
+  
+  // Metadata
+  taskType              String         // TASK_1_FORMAL_LETTER, TASK_1_SEMIFORMAL_LETTER, TASK_1_COMPLAINT, TASK_2_OPINION, TASK_2_DISCUSSION, etc.
+  topic                 String
+  questionId            String?
+  
+  // AI Analysis Results
+  grammarScore          Float?
+  grammarDetails        String?        // JSON array of grammar issues
+  
+  coherenceScore        Float?
+  coherenceDetails      String?        // JSON with paragraph analysis
+  
+  lexicalScore          Float?
+  lexicalDetails        String?        // JSON with vocabulary assessment
+  
+  taskResponseScore     Float?
+  taskResponseDetails   String?
+  
+  estimatedBandScore    Float?
+  overallFeedback       String?
+  sentenceCorrections   String?        // JSON array of sentence-by-sentence fixes
+  rewrittenEssayHighBand String?
+  personalizedTips      String?        // JSON array of tips
+  
+  // AI Models Used
+  analyzerModel         String?        @default("gpt-4-turbo")
+  
+  // Stored for RAG/Memory
+  embedding             Vector(1536)?  // pgvector embedding
+  embeddingModel        String?        @default("text-embedding-3-small")
+  
+  // Status
+  isAnalyzed            Boolean        @default(false)
+  analyzedAt            DateTime?
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  
+  @@index([userId])
+  @@index([taskType])
+  @@index([estimatedBandScore])
+  @@index([createdAt])
+}
+
+// ============================================
+// SPEAKING ANALYSIS
+// ============================================
+
+model SpeakingRecording {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // File Storage
+  audioUrl              String
+  audioFileSize         Int?
+  audioDuration         Int            // in seconds
+  audioFormat           String?        @default("mp3")
+  
+  // Transcription
+  transcript            String?
+  transcriptionConfidence Float?
+  transcribedBy         String?        @default("whisper-1")
+  
+  // Part Info (IELTS Speaking has 3 parts)
+  partNumber            Int            // 1, 2, or 3
+  topic                 String?
+  prompt                String?
+  
+  // AI Analysis Results
+  pronunciationScore    Float?
+  pronunciationDetails  String?        // JSON
+  
+  hesitatnDataCount     Int?
+  fillerWordCount       Int?
+  flatteredEffect       String?        // JSON with fluency metrics
+  
+  fluencyScore          Float?
+  fluencyDetails        String?        // JSON
+  
+  coherenceScore        Float?
+  coherenceDetails      String?        // JSON
+  
+  estimatedBandScore    Float?
+  overallFeedback       String?
+  improvementAreas      String?        // JSON array
+  
+  // Follow-up questions generated by AI
+  followUpQuestions     String?        // JSON array of IELTSlike questions
+  
+  // Stored for RAG/Memory
+  embedding             Vector(1536)?
+  embeddingModel        String?        @default("text-embedding-3-small")
+  
+  // Status
+  isAnalyzed            Boolean        @default(false)
+  analyzedAt            DateTime?
+  
+  analyzerModel         String?        @default("gpt-4-turbo")
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  
+  @@index([userId])
+  @@index([partNumber])
+  @@index([estimatedBandScore])
+  @@index([createdAt])
+}
+
+// ============================================
+// AI MEMORY + RAG SYSTEM
+// ============================================
+
+model MistakeRecord {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Mistake Info
+  mistakeType           String         // GRAMMAR, VOCABULARY, PRONUNCIATION, FLUENCY, COHERENCE, etc.
+  mistakeText           String
+  correctForm           String?
+  category              String?        // specific category like "subject-verb-agreement"
+  frequencyCount        Int            @default(1)
+  
+  // Context
+  context               String?        // surrounding text
+  essayId               String?
+  recordingId           String?
+  
+  // AI Analysis
+  explanation           String?
+  exampleCorrect        String?
+  commonMistake         Boolean        @default(false)
+  
+  // Personalized Learning Data
+  userUnderstanding     String?        // JSON with user's learning notes
+  embedding             Vector(1536)?  // for semantic search
+  
+  // Status
+  isResolved            Boolean        @default(false)
+  resolvedAt            DateTime?
+  relatedExerciseId     String?
+  
+  lastEncounteredAt     DateTime       @updatedAt
+  createdAt             DateTime       @default(now())
+  
+  @@index([userId])
+  @@index([mistakeType])
+  @@index([frequencyCount])
+  @@index([commonMistake])
+}
+
+model PersonalizedLearningContext {
+  id                    String         @id @default(cuid())
+  userId                String         @unique
+  
+  // Aggregated weak areas
+  grammarWeakness       String?        // JSON
+  vocabularyWeakness    String?        // JSON
+  pronunciationWeakness String?        // JSON
+  coherenceWeakness     String?        // JSON
+  
+  // Learning patterns
+  bestLearningTime      String?        // MORNING, AFTERNOON, EVENING
+  preferredTopics       String[]       @default([])
+  responseStyle         String?        // VISUAL, TEXTUAL, INTERACTIVE, etc.
+  
+  // Historical data (for ML model input)
+  totalEssaysSubmitted  Int            @default(0)
+  totalRecordingsSubmitted Int         @default(0)
+  averageWritingBand    Float?
+  averageSpeakingBand   Float?
+  
+  // Last updated
+  updatedAt             DateTime       @updatedAt
+  createdAt             DateTime       @default(now())
+}
+
+// ============================================
+// ADAPTIVE LEARNING ENGINE
+// ============================================
+
+model StudyPlan {
+  id                    String         @id @default(cuid())
+  userId                String
+  
+  // Plan Info
+  planName              String
+  description           String?
+  planType              String         // PERSONALIZED, TEMPLATE, INTENSIVE
+  
+  // Duration
+  startDate             DateTime
+  endDate               DateTime
+  durationWeeks         Int
+  
+  // Modules in this plan
+  modules               StudyModule[]
+  
+  // Status
+  isActive              Boolean        @default(true)
+  isCompleted           Boolean        @default(false)
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model StudyModule {
+  id                    String         @id @default(cuid())
+  studyPlanId           String
+  studyPlan             StudyPlan      @relation(fields: [studyPlanId], references: [id], onDelete: Cascade)
+  
+  // Module Info
+  moduleTitle           String
+  description           String?
+  skillArea             String         // WRITING, SPEAKING, READING, LISTENING, VOCABULARY, GRAMMAR
+  difficultyLevel       String         @default("intermediate") // beginner, intermediate, advanced
+  
+  // Content
+  content               String?        // JSON with module content
+  exercises             StudyExercise[]
+  
+  // Progress
+  order                 Int            // order in the plan
+  estimatedHours        Int
+  
+  // Status
+  isCompleted           Boolean        @default(false)
+  completedAt           DateTime?
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model StudyExercise {
+  id                    String         @id @default(cuid())
+  moduleId              String
+  module                StudyModule    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  
+  // Exercise Info
+  title                 String
+  description           String?
+  type                  String         // ESSAY_WRITING, SPEAKING_TASK, FILL_BLANKS, MCQ, etc.
+  
+  // Content
+  prompt                String?
+  options               String?        // JSON array for MCQ
+  correctAnswer         String?
+  
+  // AI-Generated
+  aiGenerated           Boolean        @default(true)
+  generatedByModel      String?
+  
+  // Progress
+  order                 Int
+  difficulty            Float          @default(5.0) // 1-10 scale
+  
+  // Status
+  isCompleted           Boolean        @default(false)
+  completedAt           DateTime?
+  userAnswer            String?
+  isCorrect             Boolean?
+  feedback              String?
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model LearningProgress {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Tracking
+  skillArea             String         // WRITING, SPEAKING, READING, LISTENING
+  weekNumber            Int
+  
+  // Metrics
+  tasksCompleted        Int            @default(0)
+  averageScore          Float?
+  timeSpentMinutes      Int            @default(0)
+  
+  // Band Score Tracking
+  estimatedBand         Float?
+  previousBand          Float?
+  bandImprovement       Float?
+  
+  // Engagement
+  consistencyScore      Float?         // 0-100 (based on daily activity)
+  
+  weekStartDate         DateTime
+  weekEndDate           DateTime
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  
+  @@unique([userId, skillArea, weekNumber])
+  @@index([userId])
+  @@index([skillArea])
+}
+
+// ============================================
+// GAMIFICATION SYSTEM
+// ============================================
+
+model UserAchievement {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  achievementId         String
+  achievement           Achievement    @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  
+  unlockedAt            DateTime       @default(now())
+  progress              Int            @default(100) // 0-100
+  
+  @@unique([userId, achievementId])
+  @@index([userId])
+}
+
+model Achievement {
+  id                    String         @id @default(cuid())
+  
+  // Achievement Definition
+  name                  String
+  description           String
+  icon                  String?        // URL or emoji
+  badgeColor            String?
+  
+  // Requirements
+  type                  String         // MILESTONE, STREAK, SKILL_MASTERY, VOLUME, SPEED
+  requirementValue      Int            // e.g., 10 essays, 7-day streak
+  
+  // Rewards
+  xpReward              Int            @default(100)
+  
+  userAchievements      UserAchievement[]
+  
+  createdAt             DateTime       @default(now())
+}
+
+model DailyStreak {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  skillArea             String?        // null for overall, or WRITING, SPEAKING, etc.
+  currentStreak         Int            @default(0)
+  longestStreak         Int            @default(0)
+  
+  lastActivityDate      DateTime
+  streakStartDate       DateTime
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  
+  @@unique([userId, skillArea])
+}
+
+model XPHistory {
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  xpAmount              Int
+  reason                String         // ESSAY_SUBMITTED, EXERCISE_COMPLETED, STREAK, ACHIEVEMENT, etc.
+  relatedId             String?        // linking to essay, recording, achievement, etc.
+  
+  currentTotalXP        Int            // total XP after this transaction
+  level                 Int            // computed level
+  
+  createdAt             DateTime       @default(now())
+  
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// ============================================
+// ANALYTICS ENGINE
+// ============================================
+
+model AnalyticsData {
+  id                    String         @id @default(cuid())
+  userId                String         @unique
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Time-based Analytics
+  totalStudyHours       Float          @default(0)
+  lastWeekStudyHours    Float          @default(0)
+  lastMonthStudyHours   Float          @default(0)
+  averageDailyMinutes   Float?
+  
+  // Writing Analytics
+  totalEssaysSubmitted  Int            @default(0)
+  averageEssayBand      Float?
+  bestEssayBand         Float?
+  grammarImprovement    Float?         // percentage improvement
+  vocabularyImprovement Float?
+  
+  // Speaking Analytics
+  totalRecordingsSubmitted Int         @default(0)
+  averageSpeakingBand   Float?
+  bestSpeakingBand      Float?
+  pronunciationImprovement Float?
+  fluencyImprovement    Float?
+  
+  // Engagement Metrics
+  missedDaysStreak      Int            @default(0)
+  consistencyScore      Float?         // 0-100
+  completionRate        Float?         // percentage of assigned tasks completed
+  
+  // Learning Patterns
+  mostUsedTopics        String[]       @default([]) // JSON
+  weakestAreas          String[]       @default([])
+  strongestAreas        String[]       @default([])
+  
+  // Preferences
+  preferredStudyTime    String?
+  preferredModuleType   String?
+  
+  updatedAt             DateTime       @updatedAt
+  createdAt             DateTime       @default(now())
+}
+
+// ============================================
+// ADMIN & MONITORING
+// ============================================
+
+model AdminAction {
+  id                    String         @id @default(cuid())
+  adminId               String
+  admin                 User           @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  
+  action                String         // USER_SUSPENDED, USER_DELETED, CONTENT_MODERATED, etc.
+  targetUserId          String?
+  details               String?        // JSON with details
+  
+  ipAddress             String?
+  
+  createdAt             DateTime       @default(now())
+  
+  @@index([adminId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model AITokenUsage {
+  id                    String         @id @default(cuid())
+  
+  userId                String?        // null for system-level usage
+  
+  model                 String         // gpt-4-turbo, claude-3-opus, etc.
+  provider              String         // openai, anthropic
+  
+  inputTokens           Int
+  outputTokens          Int
+  totalTokens           Int
+  estimatedCost         Decimal        @db.Decimal(10, 6)
+  
+  requestType           String         // ESSAY_ANALYSIS, SPEAKING_ANALYSIS, EXERCISE_GENERATION, etc.
+  
+  createdAt             DateTime       @default(now())
+  
+  @@index([userId])
+  @@index([model])
+  @@index([createdAt])
+}
+
+model AIPromptTemplate {
+  id                    String         @id @default(cuid())
+  
+  name                  String         @unique
+  description           String?
+  category              String         // WRITING_ANALYSIS, SPEAKING_ANALYSIS, EXERCISE_GENERATION, etc.
+  
+  systemPrompt          String
+  userPromptTemplate    String         // template with {placeholders}
+  
+  model                 String?        @default("gpt-4-turbo")
+  temperature           Float          @default(0.7)
+  maxTokens             Int?
+  topP                  Float?
+  
+  isActive              Boolean        @default(true)
+  version               Int            @default(1)
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+// ============================================
+// NOTIFICATIONS & COMMUNICATION
+// ============================================
+
+model Notification {
+  id                    String         @id @default(cuid())
+  userId                String
+  
+  type                  String         // EMAIL, PUSH, IN_APP
+  subject               String
+  body                  String
+  
+  isRead                Boolean        @default(false)
+  readAt                DateTime?
+  
+  metadata              String?        // JSON
+  
+  createdAt             DateTime       @default(now())
+  
+  @@index([userId])
+  @@index([isRead])
+}
+
+// ============================================
+// CONTENT & EXERCISES
+// ============================================
+
+model IELTSQuestion {
+  id                    String         @id @default(cuid())
+  
+  type                  String         // WRITING_TASK_1, WRITING_TASK_2, SPEAKING_PART_1, etc.
+  skillArea             String         // WRITING, SPEAKING
+  
+  prompt                String
+  topic                 String
+  timeLimit             Int?           // in minutes
+  
+  sampleAnswers         String?        // JSON array
+  rubric                String?        // JSON with evaluation criteria
+  
+  difficultyLevel       String         @default("intermediate")
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model UserFeedback {
+  id                    String         @id @default(cuid())
+  userId                String
+  
+  type                  String         // BUG_REPORT, FEATURE_REQUEST, GENERAL_FEEDBACK
+  title                 String
+  description           String
+  
+  isResolved            Boolean        @default(false)
+  resolvedAt            DateTime?
+  adminResponse         String?
+  
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
